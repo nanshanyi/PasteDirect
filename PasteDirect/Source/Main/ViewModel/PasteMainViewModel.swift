@@ -110,7 +110,9 @@ extension PasteMainViewModel {
         }
     }
 
-    func loadNextPage() {
+    /// - Parameter animated: 删除后补页时传 true。补页结果紧跟在删除动画后面到达，
+    ///   不带动画的更新会打断正在进行的删除动画，列表把 header（置顶折叠条）和底色藏起来直到动画结束
+    func loadNextPage(animated: Bool = false) {
         guard hasMore, !isLoading, let cursor else { return }
         let gen = generation
         isLoading = true
@@ -121,7 +123,7 @@ extension PasteMainViewModel {
             hasMore = page.hasMore
             if let next = page.cursor { self.cursor = next }
             isLoading = false
-            apply(items + page.items, animated: false)
+            apply(items + page.items, animated: animated)
         }
     }
 
@@ -163,7 +165,7 @@ extension PasteMainViewModel {
             if refillAfterRefresh {
                 refillAfterRefresh = false
                 if items.count < store.pageSize {
-                    loadNextPage()
+                    loadNextPage(animated: true)
                 }
             }
         }
