@@ -123,7 +123,10 @@
 ## 设置
 
 <p align="center">
-  <img width="629" alt="PasteDirect 设置" src="https://github.com/user-attachments/assets/a315da78-25d5-4382-8d93-4d827ec14a62" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-dark.png">
+    <img width="629" alt="PasteDirect 设置" src="docs/images/settings-light.png" />
+  </picture>
 </p>
 
 | 选项 | 说明 |
