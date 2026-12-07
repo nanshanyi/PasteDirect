@@ -41,6 +41,8 @@ final class PasteMainViewController: NSViewController {
         $0.collectionViewLayout = flowLayout
         $0.isSelectable = true
         $0.register(PasteCollectionViewItem.self)
+        $0.register(PinRailHeaderView.self, forSupplementaryViewOfKind: NSCollectionView.elementKindSectionHeader,
+                    withIdentifier: PinRailHeaderView.identifier)
         $0.registerForDraggedTypes(PasteboardType.supportTypes)
         $0.setDraggingSourceOperationMask(.every, forLocal: true)
         $0.setDraggingSourceOperationMask(.every, forLocal: false)
@@ -49,6 +51,16 @@ final class PasteMainViewController: NSViewController {
     /// 以条目 hash 为标识，列表变化时自动计算插入/删除/移动动画
     private lazy var dataSource = NSCollectionViewDiffableDataSource<Int, Int>(collectionView: collectionView) { [weak self] collectionView, indexPath, _ in
         self?.makeItem(collectionView, at: indexPath)
+    }.then {
+        // 置顶折叠条是 section header：每次取到的容器可能是新建的，把同一个竖条放进去
+        $0.supplementaryViewProvider = { [weak self] collectionView, kind, indexPath in
+            guard let self, kind == NSCollectionView.elementKindSectionHeader,
+                  let header = collectionView.makeSupplementaryView(
+                      ofKind: kind, withIdentifier: PinRailHeaderView.identifier, for: indexPath) as? PinRailHeaderView
+            else { return nil }
+            header.embed(self.pinRail)
+            return header
+        }
     }
 
     private lazy var scrollView = PasteScrollView().then {
@@ -101,6 +113,19 @@ final class PasteMainViewController: NSViewController {
     }
 
     private lazy var resizeHandle = PanelResizeHandle()
+
+    private lazy var pinRail = PastePinRailView().then {
+        $0.isHidden = true
+    }
+
+    private var pinPeekPopover: NSPopover?
+    private var isRailHovered = false
+    private var isPeekHovered = false
+    /// 按住 ⌥ 时弹出置顶清单显示 ⌥1–9
+    private var isOptionHeld = false
+    /// 展开/收起的动画参数：设计稿的 .32s cubic-bezier(.3,.7,.2,1)
+    private static let pinsToggleDuration: TimeInterval = 0.32
+    private static let pinsToggleTiming = CAMediaTimingFunction(controlPoints: 0.3, 0.7, 0.2, 1)
 }
 
 // MARK: - 生命周期
@@ -155,6 +180,15 @@ extension PasteMainViewController {
         }
     }
 
+    override func viewWillAppear() {
+        super.viewWillAppear()
+        // 每次打开面板回到设置里的默认展开状态；窗口还没显示，切换不做动画
+        viewModel.applyDefaultPinsExpansion()
+    }
+
+    /// 面板显示时默认获得焦点的视图
+    var initialFirstResponder: NSView { collectionView }
+
     override func viewDidAppear() {
         super.viewDidAppear()
         view.window?.makeFirstResponder(collectionView)
@@ -163,9 +197,19 @@ extension PasteMainViewController {
         refreshTypeCounts()
     }
 
+    /// 点到面板空白处（顶栏、四周留白、空状态这些不处理点击的视图）：鼠标事件沿响应链一路传到这里。
+    /// 这些视图不接受焦点，窗口不会替它们把焦点从搜索框拿走，这里交还给列表，搜索框随之结束编辑
+    override func mouseDown(with event: NSEvent) {
+        view.window?.makeFirstResponder(collectionView)
+        super.mouseDown(with: event)
+    }
+
     override func viewDidDisappear() {
         super.viewDidDisappear()
         closePreviewPopover()
+        // 走 setOptionHeld：关面板时还按着 ⌥，卡片上的 ⌥ 角标要一起收掉
+        setOptionHeld(false)
+        closePinPeek()
         let hadSearchOrFilter = !searchBar.text.isEmpty || viewModel.filterIsActive
         searchBar.stringValue = ""
         filterView.resetFilter()
@@ -182,6 +226,7 @@ extension PasteMainViewController {
 
 extension PasteMainViewController {
     private func initSubviews() {
+        // 置顶折叠条和分组底色都在列表里（section header + 装饰视图），这里不用单独加
         contentView.addSubview(scrollView)
         contentView.addSubview(emptyStateView)
         contentView.addSubview(searchBar)
@@ -205,6 +250,8 @@ extension PasteMainViewController {
         emptyStateView.snp.makeConstraints { make in
             make.edges.equalTo(scrollView)
         }
+
+        setupPinRail()
 
         searchBar.snp.makeConstraints { make in
             make.centerX.equalToSuperview()
@@ -266,6 +313,13 @@ extension PasteMainViewController {
             }
             .store(in: &cancellables)
 
+        // 置顶折叠条
+        viewModel.$pinnedItems
+            .sink { [weak self] items in
+                self?.updatePinRail(items: items)
+            }
+            .store(in: &cancellables)
+
         // canLoadMore
         viewModel.$canLoadMore
             .sink { [weak self] canLoad in
@@ -310,6 +364,11 @@ extension PasteMainViewController {
 
 extension PasteMainViewController {
     private func applyListUpdate(_ update: PasteMainViewModel.ListUpdate) {
+        if update.pinsToggled {
+            // 竖条外观、header 悬停开关和新数据在同一次更新里切换，不会出现新旧状态混在一起的一帧；
+            // 底色是装饰视图，和卡片在下面这次快照动画里一起伸缩
+            updatePinRail(items: viewModel.pinnedItems, animated: update.animated)
+        }
         var snapshot = NSDiffableDataSourceSnapshot<Int, Int>()
         snapshot.appendSections([0])
         snapshot.appendItems(viewModel.items.map(\.hashValue))
@@ -321,13 +380,21 @@ extension PasteMainViewController {
                 item.updatePinState(model: model)
             }
         }
+        if update.scrollToBeginning {
+            // 先回到开头、把开头的卡片建好，再换数据：动画是按换数据那一刻的可见区域算的。
+            // 滚远了再换，开头那批卡片在动画开始时还不存在，回到开头后要等动画结束才出来，中间是空白
+            collectionView.scroll(.zero)
+            collectionView.layoutSubtreeIfNeeded()
+        }
         if update.animated {
             NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.35
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                ctx.duration = update.pinsToggled ? Self.pinsToggleDuration : 0.35
+                ctx.timingFunction = update.pinsToggled ? Self.pinsToggleTiming : CAMediaTimingFunction(name: .easeInEaseOut)
                 dataSource.apply(snapshot, animatingDifferences: true)
             } completionHandler: { [weak self] in
-                MainActor.assumeIsolated { self?.refreshShortcutHints() }
+                MainActor.assumeIsolated {
+                    self?.refreshShortcutHints()
+                }
             }
         } else {
             dataSource.apply(snapshot, animatingDifferences: false)
@@ -340,6 +407,7 @@ extension PasteMainViewController {
         }
         collectionView.selectionIndexPaths = viewModel.items.isEmpty ? [] : [selected]
         if update.scrollToBeginning {
+            // 换完数据再对齐一次：新列表变短时，前面那次滚动位置可能已经超出内容
             collectionView.scroll(.zero)
         } else if update.scrollToSelection {
             scrollTo(indexPath: selected)
@@ -376,16 +444,23 @@ extension PasteMainViewController {
     }
 
     private func scrollTo(indexPath: IndexPath) {
-        if let item = collectionView.layoutAttributesForItem(at: indexPath) {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.25
-                collectionView.animator().scrollToVisible(NSRect(x: item.frame.origin.x - Layout.lineSpacing, y: 0, width: item.frame.width + Layout.lineSpacing * 2, height: item.frame.height))
-            }
+        guard let item = collectionView.layoutAttributesForItem(at: indexPath),
+              let layout = collectionView.collectionViewLayout as? PasteFlowLayout else { return }
+        // 左边留出的距离：竖条悬停时要躲开它，卡片停在和列表开头一样的位置；
+        // 展开时第一张卡片前面是竖条，直接滚到最开头，不要把竖条切掉一半
+        let leadingRoom = layout.hasPinRail && layout.pinsRail
+            ? layout.headerReferenceSize.width + layout.sectionInset.left
+            : Layout.lineSpacing
+        let minX = indexPath.item == 0 ? 0 : max(0, item.frame.minX - leadingRoom)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.25
+            collectionView.animator().scrollToVisible(NSRect(x: minX, y: 0, width: item.frame.maxX + Layout.lineSpacing - minX, height: item.frame.height))
         }
     }
 
     private func updateEmptyState() {
-        let isEmpty = viewModel.items.isEmpty
+        // 竖条在列表里：只要还有置顶（全部记录都置顶、收起时列表是空的），列表就得留着
+        let isEmpty = viewModel.items.isEmpty && pinRail.isHidden
         emptyStateView.isHidden = !isEmpty
         scrollView.isHidden = isEmpty
         if isEmpty {
@@ -400,16 +475,26 @@ extension PasteMainViewController {
 extension PasteMainViewController {
     private func setupKeyEventMonitor() {
         keyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
-            guard let self else { return event }
+            // 本地监听收得到本 app 所有窗口的按键。面板启动时就创建了，没打开时不处理，
+            // 否则在设置窗口里按 ⌘1 也会触发粘贴
+            guard let self, self.view.window?.isVisible == true else { return event }
             if event.type == .flagsChanged {
                 let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
                 self.setShortcutHintsVisible(flags == .command)
+                self.setOptionHeld(flags == .option)
                 PasteCollectionViewItem.refreshLinkCursor()
                 return event
             }
             if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
                let number = Self.shortcutNumber(for: event) {
                 self.pasteShortcutItem(number)
+                return nil
+            }
+            if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .option,
+               !self.viewModel.pinnedItems.isEmpty,
+               let number = Self.shortcutNumber(for: event) {
+                self.closePinPeek()
+                self.viewModel.pastePinned(at: number - 1)
                 return nil
             }
             if self.previewPopover?.isShown == true {
@@ -441,11 +526,13 @@ extension PasteMainViewController {
         digitKeyCodes.firstIndex(of: Int(event.keyCode)).map { $0 + 1 }
     }
 
-    /// 可见卡片按顺序编号 1–9
+    /// ⌘1–9：可见的未置顶卡片按顺序编号。置顶卡片归 ⌥1–9（按置顶顺序），两套编号不重叠
     private func visibleShortcutIndexPaths() -> [IndexPath] {
         let visibleRect = scrollView.contentView.bounds
         return collectionView.indexPathsForVisibleItems()
             .filter { indexPath in
+                // 有折叠条时置顶卡片走 ⌥；搜索、筛选时没有折叠条，置顶卡片照常参与 ⌘ 编号
+                if !self.pinRail.isHidden, self.viewModel.item(at: indexPath)?.isPinned == true { return false }
                 guard let frame = collectionView.layoutAttributesForItem(at: indexPath)?.frame else { return false }
                 // 只给露出一半以上的卡片编号
                 return frame.intersection(visibleRect).width >= frame.width / 2
@@ -461,11 +548,24 @@ extension PasteMainViewController {
         refreshShortcutHints()
     }
 
+    /// 展开时按住 ⌥：置顶卡片直接显示 ⌥1–9，不弹清单
+    private var showsPinnedShortcutBadges: Bool {
+        isOptionHeld && viewModel.pinsExpanded && !pinRail.isHidden
+    }
+
     private func refreshShortcutHints() {
         let numbered = isShowingShortcuts ? visibleShortcutIndexPaths() : []
+        // 编号和折叠条、清单一致：第 N 条置顶就是 ⌥N
+        let pinnedNumbers: [Int: Int] = showsPinnedShortcutBadges
+            ? Dictionary(uniqueKeysWithValues: viewModel.pinnedItems.prefix(9).enumerated().map { ($1.hashValue, $0 + 1) })
+            : [:]
         for indexPath in collectionView.indexPathsForVisibleItems() {
             guard let item = collectionView.item(at: indexPath) as? PasteCollectionViewItem else { continue }
-            item.setShortcutNumber(numbered.firstIndex(of: indexPath).map { $0 + 1 })
+            if let hash = viewModel.item(at: indexPath)?.hashValue, let number = pinnedNumbers[hash] {
+                item.setShortcutNumber(number, modifier: "⌥")
+            } else {
+                item.setShortcutNumber(numbered.firstIndex(of: indexPath).map { $0 + 1 })
+            }
         }
     }
 
@@ -532,6 +632,127 @@ extension PasteMainViewController {
 
     private func settingAction() {
         AppContext.coordinator.showSettings()
+    }
+}
+
+// MARK: - 置顶折叠条
+
+extension PasteMainViewController {
+    private func setupPinRail() {
+        // 按住 ⌘ / ⌥ 时滚动列表：按新的可见区域刷新角标（⌘ 编号会跟着重排）
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification,
+            object: scrollView.contentView,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.isShowingShortcuts || self.isOptionHeld else { return }
+                self.refreshShortcutHints()
+            }
+        }
+        pinRail.onClick = { [weak self] in
+            guard let self else { return }
+            self.closePinPeek()
+            // 新列表同步发出，竖条和底色在 applyListUpdate 里跟着一起切换
+            self.viewModel.togglePinsExpanded()
+            // 收起后鼠标还停在竖条上：不会再收到进入事件，主动把清单再弹出来，和收起动画同时开始
+            if !self.viewModel.pinsExpanded, self.isRailHovered {
+                self.showPinPeek()
+            }
+        }
+        pinRail.onHoverChange = { [weak self] hovered in
+            guard let self else { return }
+            self.isRailHovered = hovered
+            self.updatePinnedGroupDimming()
+            if hovered {
+                // 展开时置顶卡片就在旁边，不需要清单
+                if !self.viewModel.pinsExpanded { self.showPinPeek() }
+            } else {
+                self.closePinPeekIfIdle()
+            }
+        }
+    }
+
+    private func updatePinRail(items: [PasteboardModel], animated: Bool = true) {
+        let visible = !items.isEmpty
+        pinRail.isHidden = !visible
+        pinRail.configure(items: items, expanded: viewModel.pinsExpanded, animated: animated)
+        if let layout = collectionView.collectionViewLayout as? PasteFlowLayout {
+            layout.hasPinRail = visible
+            // 收起时竖条悬停在左边，卡片从它下面滑过；展开时竖条跟着列表滑走
+            layout.pinsRail = !viewModel.pinsExpanded
+        }
+        updatePinnedGroupDimming()
+        // 全部记录都置顶、收起时列表是空的：有竖条就不显示空状态
+        updateEmptyState()
+        if !visible {
+            closePinPeek()
+        } else if let controller = pinPeekPopover?.contentViewController as? PastePinPeekViewController {
+            controller.configure(items: items)
+            pinPeekPopover?.contentSize = controller.preferredContentSize
+        }
+    }
+
+    /// 收起时底色平时用淡色，鼠标在竖条上才加深；展开时连着卡片，一直用常规色
+    private func updatePinnedGroupDimming() {
+        (collectionView.collectionViewLayout as? PasteFlowLayout)?.dimsPinnedBackground =
+            !viewModel.pinsExpanded && !isRailHovered
+    }
+
+    private func setOptionHeld(_ held: Bool) {
+        guard held != isOptionHeld else { return }
+        isOptionHeld = held
+        // 展开时置顶卡片就在列表里，直接在卡片上显示 ⌥1–9；收起时才弹清单
+        refreshShortcutHints()
+        if held {
+            if !viewModel.pinsExpanded { showPinPeek() }
+        } else {
+            closePinPeekIfIdle()
+        }
+    }
+
+    private func showPinPeek() {
+        guard pinPeekPopover?.isShown != true, !pinRail.isHidden, view.window?.isVisible == true else { return }
+        let controller = PastePinPeekViewController()
+        controller.configure(items: viewModel.pinnedItems)
+        controller.onSelect = { [weak self] model in
+            self?.closePinPeek()
+            self?.viewModel.pasteModel(model, isOriginal: true)
+        }
+        controller.onHoverChange = { [weak self] hovered in
+            self?.isPeekHovered = hovered
+            if !hovered { self?.closePinPeekIfIdle() }
+        }
+        let popover = NSPopover()
+        popover.behavior = .applicationDefined
+        popover.animates = true
+        popover.contentViewController = controller
+        popover.contentSize = controller.preferredContentSize
+        pinPeekPopover = popover
+        // 展开后竖条可能已经跟着列表滚出去了（按住 ⌥ 时），这时把清单挂到列表左边缘
+        let railVisible = pinRail.window != nil && !pinRail.visibleRect.isEmpty
+        if railVisible {
+            popover.show(relativeTo: pinRail.bounds, of: pinRail, preferredEdge: .maxX)
+        } else {
+            let anchor = NSRect(x: 0, y: 0, width: Layout.padding, height: scrollView.bounds.height)
+            popover.show(relativeTo: anchor, of: scrollView, preferredEdge: .maxX)
+        }
+    }
+
+    /// 鼠标从折叠条移到清单上要经过两者之间的空隙，稍等一下再判断是否真的离开了
+    private func closePinPeekIfIdle() {
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard let self, !self.isRailHovered, !self.isPeekHovered, !self.isOptionHeld else { return }
+            self.closePinPeek()
+        }
+    }
+
+    private func closePinPeek() {
+        isPeekHovered = false
+        pinPeekPopover?.close()
+        pinPeekPopover = nil
     }
 }
 

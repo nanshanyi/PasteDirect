@@ -92,7 +92,10 @@ final class PastePreviewPopover: NSPopover {
     @MainActor
     private static func textFitSize(for model: PasteboardModel) -> NSSize {
         let font = NSFont.systemFont(ofSize: 13)
-        let maxLayoutWidth = maxWidth - Layout.previewPadding
+        // 文本框排版时每行左右还各留 lineFragmentPadding（默认 5pt），量出来的宽度要加上它，
+        // 否则实际可用宽度比量的窄，最长的那行会折出最后几个字
+        let fragmentPadding = NSTextContainer().lineFragmentPadding * 2
+        let maxLayoutWidth = maxWidth - Layout.previewPadding - fragmentPadding
         var boundingSize = NSSize(width: maxWidth, height: maxHeight)
         if let attributeString = model.attributeString {
             boundingSize = attributeString.boundingRect(
@@ -106,7 +109,7 @@ final class PastePreviewPopover: NSPopover {
                 attributes: [.font: font]
             ).size
         }
-        let w = min(max(ceil(boundingSize.width + Layout.previewPadding), minWidth), maxWidth)
+        let w = min(max(ceil(boundingSize.width + fragmentPadding + Layout.previewPadding), minWidth), maxWidth)
         let h = min(max(boundingSize.height, miniHeight), maxHeight)
         return NSSize(width: w, height: h)
     }
@@ -294,14 +297,14 @@ final class PastePreviewViewController: NSViewController {
     private func showText(_ model: PasteboardModel) {
         scrollView.isHidden = false
 
-        // 背景色跟 item 一致
+        // 背景色跟 item 一致；底色全透明时不画背景，字体和颜色保留原样
         let fullAtt = NSAttributedString(with: model.data, type: model.pasteboardType)
         let att = fullAtt ?? model.attributeString
         if let att, att.length > 0,
            let bgColor = att.attribute(.backgroundColor, at: 0, effectiveRange: nil) as? NSColor {
             textView.textStorage?.setAttributedString(att)
             textView.backgroundColor = bgColor
-            textView.drawsBackground = true
+            textView.drawsBackground = bgColor.alphaComponent > 0
         } else {
             textView.drawsBackground = false
             textView.textColor = .textColor
