@@ -23,7 +23,7 @@ let maxLength = 300
 
 /// 卡片设计("内容优先"):
 /// - 头部是一条轻量信息栏:来源 App 图标 + 名称 + 时间,底色只叠一层很淡的 App 主色
-/// - 内容按类型排版:短文本放大、链接突出域名、代码等宽高亮、长文本按词换行
+/// - 内容按类型排版:短文本按行数逐级放大、链接突出域名、代码等宽高亮、长文本按词换行
 /// - 图片铺满卡片,头部以渐变浮在图上;颜色卡整张即色板
 /// - 选中:卡片外圈强调色描边;悬停:阴影加深 + 头部出现置顶/删除;按住 ⌘ 显示快速粘贴编号
 final class PasteCollectionViewItem: NSCollectionViewItem {
@@ -650,9 +650,7 @@ extension PasteCollectionViewItem {
             linkIconLabel.stringValue = host.first.map { String($0).uppercased() } ?? "🔗"
             linkHostLabel.stringValue = host
             linkHostLabel.font = .systemFont(ofSize: host.count > 16 ? 13 : 15, weight: .semibold)
-            var rest = url.absoluteString
-            if let range = rest.range(of: host) { rest = String(rest[range.upperBound...]) }
-            linkURLLabel.stringValue = rest.isEmpty ? url.absoluteString : String(rest.prefix(maxLength))
+            linkURLLabel.attributedStringValue = Self.linkDetail(for: url)
             linkBox.isHidden = false
             return
         }
@@ -661,9 +659,9 @@ extension PasteCollectionViewItem {
         let styled: NSAttributedString
         if Self.looksLikeCode(text) {
             styled = Self.highlightedCode(text)
-        } else if Self.isShortText(text) {
+        } else if let emphasis = Self.shortTextEmphasis(text) {
             styled = Self.styled(text.trimmingCharacters(in: .whitespacesAndNewlines),
-                                 font: .systemFont(ofSize: 22, weight: .semibold), lineSpacing: 2)
+                                 font: emphasis.font, lineSpacing: emphasis.lineSpacing)
         } else {
             styled = Self.styled(text, font: .systemFont(ofSize: 13), lineSpacing: 3)
         }
@@ -755,10 +753,71 @@ extension PasteCollectionViewItem {
         return Double(symbols) / Double(max(sample.count, 1)) > 0.05
     }
 
-    /// 短文本(单行、≤ 24 字)放大显示
-    private static func isShortText(_ text: String) -> Bool {
+    /// 短文本按排出来的行数逐级放大，不按字数一刀切：
+    /// 20pt 能排成一行的（验证码、单词、名字）用 20pt；16pt 两行以内的用 16pt；其余照常 13pt。
+    /// 中文字宽，同样字数排出来的行数比英文多，按宽度量才不会出现一整卡的大字
+    private static let shortTextTiers: [(font: NSFont, lineSpacing: CGFloat, maxLines: Int)] = [
+        (.systemFont(ofSize: 20, weight: .medium), 2, 1),
+        (.systemFont(ofSize: 16, weight: .regular), 3, 2),
+    ]
+
+    /// 量行数用的宽度：默认面板高度下卡片内容区的宽度，再扣掉文本框左右各 2pt 的内边距。
+    /// 用固定宽度，拖动面板高度时同一条内容的字号不会跳档
+    private static let shortTextMeasureWidth = Layout.baseCardSide - Layout.itemInset * 2 - 4
+
+    private static func shortTextEmphasis(_ text: String) -> (font: NSFont, lineSpacing: CGFloat)? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !trimmed.isEmpty && trimmed.count <= 24 && !trimmed.contains("\n")
+        // 多行内容和稍长的文字都不放大，也省得每张卡都量一遍
+        guard !trimmed.isEmpty, trimmed.count <= 40, !trimmed.contains("\n") else { return nil }
+        let layoutManager = NSLayoutManager()
+        for tier in shortTextTiers {
+            let bounds = NSAttributedString(string: trimmed, attributes: [.font: tier.font]).boundingRect(
+                with: NSSize(width: shortTextMeasureWidth, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading]
+            )
+            let lines = Int((bounds.height / layoutManager.defaultLineHeight(for: tier.font)).rounded())
+            if lines <= tier.maxLines { return (tier.font, tier.lineSpacing) }
+        }
+        return nil
+    }
+
+    // MARK: 链接
+
+    /// 域名下面那几行:路径解码成可读文字、按「/」分段,最后一段(通常最能说明是哪个页面)加深;
+    /// 查询参数和锚点原样保留,用最淡的颜色跟在路径后面。参数名各网站各不相同,不去猜哪些该藏,
+    /// 太长时由文本框行数截断
+    private static func linkDetail(for url: URL) -> NSAttributedString {
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        // URLComponents.path 已经把 %E4%B8%AD 这类编码解回了文字
+        let segments = (components?.path ?? url.path).split(separator: "/").map(String.init)
+        let query = (components?.queryItems ?? [])
+            .map { item in item.value.map { "\(item.name)=\($0)" } ?? item.name }
+        let fragment = components?.fragment.flatMap { $0.isEmpty ? nil : $0 }
+
+        let font = NSFont.systemFont(ofSize: 11)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byCharWrapping
+        let result = NSMutableAttributedString()
+        func append(_ text: String, color: NSColor, font: NSFont = font) {
+            guard result.length < maxLength else { return }
+            result.append(NSAttributedString(string: String(text.prefix(maxLength - result.length)), attributes: [
+                .font: font, .foregroundColor: color, .paragraphStyle: paragraph,
+            ]))
+        }
+        for (index, segment) in segments.enumerated() {
+            if index == segments.count - 1 {
+                append(segment, color: .labelColor, font: .systemFont(ofSize: 12, weight: .medium))
+            } else {
+                append(segment + " / ", color: .secondaryLabelColor)
+            }
+        }
+        if !query.isEmpty {
+            append((result.length > 0 ? "  ?" : "?") + query.joined(separator: "&"), color: .tertiaryLabelColor)
+        }
+        if let fragment {
+            append((result.length > 0 ? "  #" : "#") + fragment, color: .tertiaryLabelColor)
+        }
+        return result
     }
 
     private static let keywordRegex = try? NSRegularExpression(
