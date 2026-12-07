@@ -211,9 +211,13 @@ final class PinnedGroupLayoutAttributes: NSCollectionViewLayoutAttributes {
         return copy
     }
 
+    /// isEqual(_:) 继承自 NSObject，是非隔离的，读不了主线程隔离的属性。
+    /// 列表只在主线程上算布局、比较布局属性，这里断言在主线程上并进入主线程隔离
     override func isEqual(_ object: Any?) -> Bool {
-        guard let other = object as? PinnedGroupLayoutAttributes, other.isDimmed == isDimmed else { return false }
-        return super.isEqual(object)
+        guard let other = object as? PinnedGroupLayoutAttributes else { return false }
+        return MainActor.assumeIsolated {
+            other.isDimmed == isDimmed && super.isEqual(other)
+        }
     }
 }
 
@@ -253,7 +257,9 @@ final class PinRailHeaderView: NSView, NSCollectionViewElement {
     }
 }
 
-/// 置顶分组背景:系统橙 22% 填充 + 45% 描边
+/// 置顶分组背景:系统橙填充 + 描边。
+/// 填充画在单独的子视图上，下面垫一层窗口内模糊，竖条悬停、卡片从下面穿过时只透出模糊后的颜色。
+/// 描边画在自己的 layer 上，CALayer 的描边压在子视图上面，不会被模糊层盖住
 final class PinnedGroupBackgroundView: NSView, NSCollectionViewElement {
     /// 折叠条收起、鼠标不在上面时用淡色；鼠标移上去加深到常规色
     var isDimmed = false {
@@ -265,36 +271,65 @@ final class PinnedGroupBackgroundView: NSView, NSCollectionViewElement {
     }
     private var animatesNextColorChange = false
 
+    /// 底色按 cell 的 frame 铺,四周比卡片大出 itemShadowMargin,
+    /// 圆角取卡片圆角加上这段距离(18 + 8 = 26),和卡片同心
+    private static let cornerRadius = Layout.itemCornerRadius + Layout.itemShadowMargin
+
+    private let fillView = NSView().then {
+        $0.wantsLayer = true
+        $0.layer?.cornerRadius = PinnedGroupBackgroundView.cornerRadius
+        $0.layer?.cornerCurve = .continuous
+        $0.autoresizingMask = [.width, .height]
+    }
+
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
+        let backdrop = Self.makeBackdrop()
+        backdrop.frame = bounds
+        backdrop.autoresizingMask = [.width, .height]
+        addSubview(backdrop)
+        fillView.frame = bounds
+        addSubview(fillView)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    /// 液态玻璃（NSGlassEffectView）以折射为主、模糊很轻，卡片文字仍能透出来，这里要的是把下面糊掉，
+    /// 所以各系统都用窗口内的高斯模糊
+    private static func makeBackdrop() -> NSView {
+        let effect = NSVisualEffectView()
+        effect.material = .hudWindow
+        effect.blendingMode = .withinWindow
+        effect.state = .active
+        effect.wantsLayer = true
+        effect.layer?.cornerRadius = cornerRadius
+        effect.layer?.cornerCurve = .continuous
+        effect.layer?.masksToBounds = true
+        return effect
+    }
+
     override var wantsUpdateLayer: Bool { true }
 
     override func updateLayer() {
-        guard let layer else { return }
-        // 底色按 cell 的 frame 铺,四周比卡片大出 itemShadowMargin,
-        // 圆角取卡片圆角加上这段距离(18 + 8 = 26),和卡片同心
-        layer.cornerRadius = Layout.itemCornerRadius + Layout.itemShadowMargin
+        guard let layer, let fillLayer = fillView.layer else { return }
+        layer.cornerRadius = Self.cornerRadius
         layer.cornerCurve = .continuous
         let fillColor = (isDimmed ? AppColor.pinnedGroupFillDimmed : AppColor.pinnedGroupFill).cgColor
         let border = (isDimmed ? AppColor.pinnedGroupBorderDimmed : AppColor.pinnedGroupBorder).cgColor
         if animatesNextColorChange {
             animatesNextColorChange = false
             // 设计稿 .pin-rail 的 transition: background .15s
-            for (key, value) in [("backgroundColor", fillColor), ("borderColor", border)] {
+            for (target, key, value) in [(fillLayer, "backgroundColor", fillColor), (layer, "borderColor", border)] {
                 let animation = CABasicAnimation(keyPath: key)
-                animation.fromValue = layer.value(forKey: key)
+                animation.fromValue = target.value(forKey: key)
                 animation.toValue = value
                 animation.duration = 0.15
                 animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                layer.add(animation, forKey: key)
+                target.add(animation, forKey: key)
             }
         }
-        layer.backgroundColor = fillColor
+        fillLayer.backgroundColor = fillColor
         layer.borderColor = border
         layer.borderWidth = 1
     }
@@ -305,5 +340,3 @@ final class PinnedGroupBackgroundView: NSView, NSCollectionViewElement {
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
-
-
