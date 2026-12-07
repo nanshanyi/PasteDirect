@@ -197,6 +197,13 @@ extension PasteMainViewController {
         refreshTypeCounts()
     }
 
+    /// 点到面板空白处（顶栏、四周留白、空状态这些不处理点击的视图）：鼠标事件沿响应链一路传到这里。
+    /// 这些视图不接受焦点，窗口不会替它们把焦点从搜索框拿走，这里交还给列表，搜索框随之结束编辑
+    override func mouseDown(with event: NSEvent) {
+        view.window?.makeFirstResponder(collectionView)
+        super.mouseDown(with: event)
+    }
+
     override func viewDidDisappear() {
         super.viewDidDisappear()
         closePreviewPopover()
