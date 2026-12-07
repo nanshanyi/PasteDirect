@@ -114,7 +114,7 @@ enum AppColor {
     }
 
     /// 链接卡的信息块底色
-    static let linkBoxFill = NSColor.quaternaryLabelColor.withAlphaComponent(0.12)
+    static let linkBoxFill = dynamic(light: .black.withAlphaComponent(0.12), dark: .white.withAlphaComponent(0.12))
     /// 链接首字母方块:固定深色底白字,深浅模式下都清晰
     static let linkIconFill = NSColor(srgbRed: 0x24 / 255, green: 0x29 / 255, blue: 0x2F / 255, alpha: 1)
     static let linkIconBorder = NSColor.white.withAlphaComponent(0.15)

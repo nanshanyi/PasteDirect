@@ -427,10 +427,9 @@ extension PasteCollectionViewItem {
         linkBox.addSubview(linkHostLabel)
         linkBox.addSubview(linkURLLabel)
         linkBox.snp.makeConstraints { make in
-            make.leading.equalToSuperview().offset(Layout.itemInset)
-            make.trailing.equalToSuperview().offset(-Layout.itemInset)
-            make.top.equalTo(headerView.snp.bottom).offset(6)
-            make.bottom.lessThanOrEqualTo(footerView.snp.top).offset(-8)
+            make.leading.trailing.equalToSuperview().inset(Layout.itemInset)
+            make.top.equalTo(headerView.snp.bottom).offset(Layout.itemInset)
+            make.bottom.equalTo(footerView.snp.top).offset(-Layout.itemInset)
         }
         linkIcon.snp.makeConstraints { make in
             make.leading.top.equalToSuperview().offset(12)
@@ -448,7 +447,7 @@ extension PasteCollectionViewItem {
         linkURLLabel.snp.makeConstraints { make in
             make.leading.trailing.equalTo(linkHostLabel)
             make.top.equalTo(linkHostLabel.snp.bottom).offset(2)
-            make.bottom.equalToSuperview().offset(-12)
+            make.bottom.lessThanOrEqualToSuperview().offset(-12)
         }
     }
 
