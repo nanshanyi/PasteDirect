@@ -92,7 +92,10 @@ final class PastePreviewPopover: NSPopover {
     @MainActor
     private static func textFitSize(for model: PasteboardModel) -> NSSize {
         let font = NSFont.systemFont(ofSize: 13)
-        let maxLayoutWidth = maxWidth - Layout.previewPadding
+        // 文本框排版时每行左右还各留 lineFragmentPadding（默认 5pt），量出来的宽度要加上它，
+        // 否则实际可用宽度比量的窄，最长的那行会折出最后几个字
+        let fragmentPadding = NSTextContainer().lineFragmentPadding * 2
+        let maxLayoutWidth = maxWidth - Layout.previewPadding - fragmentPadding
         var boundingSize = NSSize(width: maxWidth, height: maxHeight)
         if let attributeString = model.attributeString {
             boundingSize = attributeString.boundingRect(
@@ -106,7 +109,7 @@ final class PastePreviewPopover: NSPopover {
                 attributes: [.font: font]
             ).size
         }
-        let w = min(max(ceil(boundingSize.width + Layout.previewPadding), minWidth), maxWidth)
+        let w = min(max(ceil(boundingSize.width + fragmentPadding + Layout.previewPadding), minWidth), maxWidth)
         let h = min(max(boundingSize.height, miniHeight), maxHeight)
         return NSSize(width: w, height: h)
     }
