@@ -294,14 +294,14 @@ final class PastePreviewViewController: NSViewController {
     private func showText(_ model: PasteboardModel) {
         scrollView.isHidden = false
 
-        // 背景色跟 item 一致
+        // 背景色跟 item 一致；底色全透明时不画背景，字体和颜色保留原样
         let fullAtt = NSAttributedString(with: model.data, type: model.pasteboardType)
         let att = fullAtt ?? model.attributeString
         if let att, att.length > 0,
            let bgColor = att.attribute(.backgroundColor, at: 0, effectiveRange: nil) as? NSColor {
             textView.textStorage?.setAttributedString(att)
             textView.backgroundColor = bgColor
-            textView.drawsBackground = true
+            textView.drawsBackground = bgColor.alphaComponent > 0
         } else {
             textView.drawsBackground = false
             textView.textColor = .textColor

@@ -634,9 +634,10 @@ extension PasteCollectionViewItem {
         let showAtt = att.length > maxLength ? att.attributedSubstring(from: NSMakeRange(0, maxLength)) : att
 
         // 富文本自带底色:保留原样展示
-        if att.length > 0, let color = att.attribute(.backgroundColor, at: 0, effectiveRange: nil) as? NSColor {
-            surface = .custom(color)
-            cardView.fillColor = color
+        let background = att.length > 0 ? att.attribute(.backgroundColor, at: 0, effectiveRange: nil) as? NSColor : nil
+        if let background, background.alphaComponent > 0 {
+            surface = .custom(background)
+            cardView.fillColor = background
             contentLabel.attributedStringValue = showAtt
             contentLabel.isHidden = false
             return
@@ -644,6 +645,13 @@ extension PasteCollectionViewItem {
 
         surface = .standard
         cardView.fillColor = AppColor.cardBackground
+
+        // 底色全透明（Xcode 复制的代码每个字都带 alpha 为 0 的底色）：用默认卡片底色，字体和颜色保留原样
+        if background != nil {
+            contentLabel.attributedStringValue = showAtt
+            contentLabel.isHidden = false
+            return
+        }
 
         if let url = PasteboardModel.linkURL(in: model.dataString) {
             let host = (url.host ?? "").replacingOccurrences(of: "^www\\.", with: "", options: .regularExpression)
