@@ -106,6 +106,7 @@ Press `⌘⇧V` (customizable) to open the panel, then:
 | Action | Description |
 |--------|-------------|
 | Type | Search; `Backspace` removes filter tags one by one |
+| `Tab` / `⇧Tab` | Switch focus between the search field and the card list; the search is kept |
 | `←` `→` | Move the selection |
 | `Return` / double-click | Paste the selected item |
 | `⌘` + click | Open a link card in your browser |

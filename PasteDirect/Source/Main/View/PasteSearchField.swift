@@ -38,6 +38,9 @@ final class PasteSearchField: NSView {
         }
     }
 
+    /// 接在 Tab 链上的视图：真正接收输入的是内部输入框，外壳只负责把焦点转给它
+    var keyView: NSView { textField }
+
     var isFirstResponder: Bool {
         guard let editor = textField.currentEditor() else { return false }
         return editor === window?.firstResponder

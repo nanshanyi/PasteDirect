@@ -171,6 +171,16 @@ extension PasteMainViewController {
         viewModel.start()
         setupKeyEventMonitor()
         updateEmptyState()
+        setupKeyViewLoop()
+    }
+
+    /// Tab / Shift+Tab 只在搜索框和列表之间切换。面板设了 initialFirstResponder，AppKit 不会自动建这条链；
+    /// 也不能用 recalculateKeyViewLoop() 按视图树建：那会把列表里置顶折叠条的子视图串进去，
+    /// 搜索时折叠条所在的 section header 被回收重建，链在那里断掉，Tab 从列表就回不到搜索框。
+    /// 这两个视图跟面板同生命周期、不会被移除，首尾直接相连，链不会再被打断
+    private func setupKeyViewLoop() {
+        searchBar.keyView.nextKeyView = collectionView
+        collectionView.nextKeyView = searchBar.keyView
     }
 
     override func viewDidLayout() {
