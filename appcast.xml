@@ -6,6 +6,38 @@
         <description>PasteDirect 更新记录</description>
         <language>zh-Hans</language>
         <item>
+            <title>Version 4.1.0</title>
+            <sparkle:shortVersionString>4.1.0</sparkle:shortVersionString>
+            <sparkle:version>20010</sparkle:version>
+            <pubDate>Thu, 10 Dec 2026 15:16:45 +0000</pubDate>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <description>&lt;p&gt;置顶条目从列表里移到面板左侧的折叠条：常用内容不再占掉列表最前面的一屏，列表始终从最近复制的一条开始。遇到问题请到 https://github.com/nanshanyi/PasteDirect/issues 反馈。&lt;/p&gt;
+&lt;h4&gt;置顶折叠条&lt;/h4&gt;
+&lt;ul&gt;
+&lt;li&gt;置顶项收进面板左侧的竖条，竖条上显示图钉、竖排「置顶」、置顶数量、来源 App 图标和展开箭头；鼠标移上去立即列出全部置顶，点击展开成卡片、再点收起，卡片和橙色底色一起带动画收起或长出去。&lt;/li&gt;
+&lt;li&gt;按住 ⌥ 时，收起的置顶弹出清单显示 ⌥1–⌥9，展开时直接在卡片角标上显示对应序号，按数字即可粘贴；⌘1–⌘9 只给未置顶的可见卡片编号，两套编号不重叠。&lt;/li&gt;
+&lt;li&gt;新增设置项「打开面板时显示置顶内容」：开启后每次打开面板都展开置顶；关闭时（默认）收进竖条，点竖条才展开。&lt;/li&gt;
+&lt;li&gt;全部记录都置顶、竖条收起时，列表留空但竖条照常显示，不会误报「暂无记录」。&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h4&gt;优化&lt;/h4&gt;
+&lt;ul&gt;
+&lt;li&gt;启动时就先把面板和首页数据准备好，第一次呼出不再在滑入动画里查库、建卡片，动画开头不会再卡一下。&lt;/li&gt;
+&lt;li&gt;面板圆角 32 → 26，取 macOS 26 的窗口圆角；置顶分组底色与卡片同心（18 + 8 = 26），收起时用淡色，鼠标移到竖条上加深。&lt;/li&gt;
+&lt;li&gt;按住 ⌘ / ⌥ 滚动列表时，卡片上的序号会跟着刷新，新滚进来的卡片直接带上编号。&lt;/li&gt;
+&lt;li&gt;设置窗口现在会先移到当前桌面再显示；之前从别的桌面打开时，窗口留在原处看不见。&lt;/li&gt;
+&lt;li&gt;按 `Tab` / `⇧Tab` 在搜索框和卡片列表之间切换焦点，搜索内容保留；点面板空白处时搜索框结束编辑、焦点交还列表，方向键和 Delete 不再被搜索框吃掉。&lt;/li&gt;
+&lt;li&gt;短文本改按排版行数分档放大：20pt 能排一行的用 20pt，16pt 两行内的用 16pt，其余照常 13pt，不再按字数一刀切，中文长句不会撑成一整卡大字；量行宽度固定，拖动面板高度时字号不跳档。&lt;/li&gt;
+&lt;li&gt;链接卡片域名下方的路径按「/」分段展示，路径解码成可读文字，最后一段加深，查询参数和锚点用淡色跟在后面。&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h4&gt;修复&lt;/h4&gt;
+&lt;ul&gt;
+&lt;li&gt;修复富文本底色全透明时整张卡片跟着变透明的问题。&lt;/li&gt;
+&lt;li&gt;修复预览面板最长一行被提前折行的问题，按 `lineFragmentPadding` 修正可排版宽度。&lt;/li&gt;
+&lt;li&gt;修复删除条目后补页时打断删除动画的问题。&lt;/li&gt;
+&lt;/ul&gt;</description>
+            <enclosure url="https://github.com/nanshanyi/PasteDirect/releases/download/v4.1.0/PasteDirect-4.1.0.zip" sparkle:edSignature="MpoHoGPf9DpcKcmKoAoPCdesgii8RgumiRW7WiRDTm2d9niZRfBMr4yTQ80YgLIiO1fPt92bXyfM5D9JyLKGCQ==" length="5011402" type="application/octet-stream" />
+        </item>
+        <item>
             <title>Version 4.0.0</title>
             <sparkle:shortVersionString>4.0.0</sparkle:shortVersionString>
             <sparkle:version>20009</sparkle:version>
@@ -44,6 +76,6 @@
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: gLbiMXqEujkz5E1rNNwrHbq0eoGVRqIqHUvRxXInR+WT/OXSvBJfZYjdzVbuApcMDVbfwxnrqqMwhX2ynO3gBA==
-length: 4080
+edSignature: nc6pP9xw/oiVgUXRka97B2qjVcoMhw5PWZ0jgmNA7QzfdXgXqI7KHqzjISLH9U4QthJAr134Wgd8fOdHW3qcAw==
+length: 7599
 -->
