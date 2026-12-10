@@ -12,6 +12,48 @@ import XCTest
 
 final class PasteDirectTests: XCTestCase {
 
+    /// Tab / Shift+Tab 要能在搜索框和列表之间来回切，链上不能夹着列表的子视图（置顶折叠条随搜索回收重建，会把链弄断）
+    @MainActor
+    func testTabCyclesFocusBetweenSearchAndCollectionInMainPanel() throws {
+        let windowController = PasteMainWindowController()
+        let window = try XCTUnwrap(windowController.window)
+        let controller = try XCTUnwrap(window.contentViewController as? PasteMainViewController)
+        let collection = controller.initialFirstResponder
+        defer { window.orderOut(nil) }
+        windowController.show(in: NSScreen.main?.frame)
+
+        func findSearchField(in view: NSView) -> PasteSearchField? {
+            if let search = view as? PasteSearchField { return search }
+            return view.subviews.lazy.compactMap { findSearchField(in: $0) }.first
+        }
+        let search = try XCTUnwrap(findSearchField(in: controller.view))
+        XCTAssertTrue(search.keyView.nextKeyView === collection)
+        XCTAssertTrue(collection.nextKeyView === search.keyView)
+        // 测试库是空的，列表被空状态盖住（隐藏的视图不参与 Tab），这里按有数据的情形把它显示出来
+        collection.enclosingScrollView?.isHidden = false
+        func tab(shift: Bool) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: shift ? [.shift] : [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil,
+                characters: shift ? "\u{19}" : "\t", charactersIgnoringModifiers: shift ? "\u{19}" : "\t",
+                isARepeat: false, keyCode: 48
+            ))
+        }
+
+        for shift in [false, true] {
+            search.stringValue = "PasteDirect"
+            XCTAssertTrue(window.makeFirstResponder(search))
+            XCTAssertTrue(search.isFirstResponder)
+
+            window.sendEvent(try tab(shift: shift))
+            XCTAssertTrue(window.firstResponder === collection, "shift=\(shift) 搜索框 → 列表")
+            XCTAssertEqual(search.stringValue, "PasteDirect")
+
+            window.sendEvent(try tab(shift: shift))
+            XCTAssertTrue(search.isFirstResponder, "shift=\(shift) 列表 → 搜索框")
+        }
+    }
+
     // MARK: - PasteboardModel (struct Sendable)
 
     func testPasteboardModelIsValueType() {
@@ -674,6 +716,25 @@ final class PasteDirectTests: XCTestCase {
         XCTAssertEqual(Set(all).count, 25, "两页合起来应正好覆盖全部行，没有重复")
         let unpinned = all.dropFirst()
         XCTAssertEqual(Array(unpinned), (0..<24).map { "item-\($0)" }, "未置顶项应按时间倒序")
+    }
+
+    /// 置顶折叠时默认列表排除置顶项，翻页照常衔接；置顶项单独按置顶时间倒序取
+    func testPinScopeSplitsPinnedAndRecent() async {
+        let manager = await makeTempManager()
+        for i in 0..<25 {
+            await manager.insert(item: makeDatedModel("item-\(i)", minutesAgo: Double(i)))
+        }
+        await manager.updatePinned(Date(timeIntervalSinceNow: -60), forHash: makeDatedModel("item-3", minutesAgo: 3).hashValue)
+        await manager.updatePinned(Date(), forHash: makeDatedModel("item-20", minutesAgo: 20).hashValue)
+
+        let first = await manager.fetchPage(pins: .excluded, limit: 20)
+        let second = await manager.fetchPage(pins: .excluded, after: first.cursor, limit: 20)
+        let recent = (first.items + second.items).map(\.dataString)
+        XCTAssertEqual(recent, (0..<25).filter { $0 != 3 && $0 != 20 }.map { "item-\($0)" }, "未置顶项应从最新一条开始、按时间倒序且不含置顶项")
+        XCTAssertFalse(second.hasMore)
+
+        let pinned = await manager.fetchThrough(keyword: "", state: .empty, pins: .only, cursor: nil)
+        XCTAssertEqual(pinned.map(\.dataString), ["item-20", "item-3"], "置顶项应按置顶时间倒序")
     }
 
     /// 回归：翻页中途有新内容进来，下一页不能跳过或重复（OFFSET 分页会错位）
