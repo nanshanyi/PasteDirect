@@ -6,7 +6,7 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [4.1.0] - 2026-11-27
+## [4.1.0] - 2026-12-10
 
 Pinned items move out of the list and into a bar on the left of the panel: frequently used clips no longer take up the first screen of the list, which now always starts with your latest copy. Please report any problems at https://github.com/nanshanyi/PasteDirect/issues
 
@@ -21,6 +21,14 @@ Pinned items move out of the list and into a bar on the left of the panel: frequ
 - Panel corner radius is now 26 (matching macOS 26 windows) instead of 32; the pinned group background is concentric with the cards (18 + 8 = 26), uses a light fill when collapsed, and deepens when you hover the bar.
 - Card numbers now update while you scroll with ⌘ / ⌥ held, so cards that scroll into view carry their number right away.
 - The settings window now moves to the active Space before it appears; previously, opening it from another desktop left it hidden on the old one.
+- `Tab` / `⇧Tab` now switch focus between the search field and the card list, keeping your search. Clicking a blank part of the panel ends search editing and returns focus to the list, so the arrow keys and Delete reach the cards again.
+- Short text is now enlarged by how many lines it takes to lay out (20 pt for a single line, 16 pt for up to two, 13 pt otherwise) instead of by character count, so a long Chinese sentence no longer fills a card with oversized text; the measuring width is fixed, so resizing the panel doesn't change the size.
+- The path below a link card's domain is now split on `/`, decoded into readable text, with the last segment emphasised and the query and fragment shown in a lighter colour.
+
+### Fixed
+- Fixed the whole card turning transparent when a rich-text item had a fully transparent background.
+- Fixed the longest line in the preview being wrapped early by accounting for the line fragment padding.
+- Fixed the delete animation being interrupted when more items were loaded to fill the list.
 
 ## [4.0.0] - 2026-11-27
 
@@ -247,6 +255,7 @@ PasteDirect 4.0: the interface has been rebuilt from the ground up and updates n
 ### Changed
 - Code cleanup.
 
+[4.1.0]: https://github.com/nanshanyi/PasteDirect/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/nanshanyi/PasteDirect/compare/v3.5.0...v4.0.0
 [3.5.0]: https://github.com/nanshanyi/PasteDirect/compare/v3.4.0...v3.5.0
 [3.4.0]: https://github.com/nanshanyi/PasteDirect/compare/v3.3.0...v3.4.0
