@@ -30,7 +30,7 @@ struct ImageColorExtractor {
         return  DominantColor(dominantColor: colors.first, secondary: colors.count > 1 ? colors[1] : nil)
     }
     
-    /// 卡片头部用的强调色:把图标像素聚成 5 类,忽略近白/近黑/低饱和的类,
+    /// 卡片头部用的强调色:把图标像素聚成 8 类,忽略近白/近黑/低饱和的类,
     /// 按「像素占比 × 饱和度」挑最有代表性的颜色。
     /// 图标没有明显彩色(如终端、黑白图标)时返回 nil,由调用方使用中性色。
     /// 取平均色会把 Chrome 这类多彩图标混成灰色,所以不用平均值。
@@ -40,7 +40,8 @@ struct ImageColorExtractor {
         let pixels = extractPixelData(from: resizedImage)
         guard !pixels.isEmpty else { return nil }
 
-        let colors = performKMeansClustering(pixels: pixels, clusterCount: 5)
+        // 5 类时 Chrome 的红和黄会并成一类,质心是图标里不存在的橙色;8 类能把相邻色相分开
+        let colors = performKMeansClustering(pixels: pixels, clusterCount: 8)
         var best: (color: NSColor, score: CGFloat)?
         for color in colors {
             guard let hsb = color.usingColorSpace(.sRGB) else { continue }
@@ -202,7 +203,9 @@ struct ImageColorExtractor {
     }
     
     private static func initializeCentroids(from pixels: [SIMD3<Float>], count: Int) -> [SIMD3<Float>] {
-        guard let first = pixels.randomElement() else { return [] }
+        // 固定种子:同一张图标每次聚类结果一致,避免取色在阈值附近时有时有色、有时无色
+        var rng = SplitMix64(seed: 0x9E3779B97F4A7C15)
+        guard let first = pixels.randomElement(using: &rng) else { return [] }
         var centroids: [SIMD3<Float>] = [first]
         
         for _ in 1..<count {
@@ -217,7 +220,7 @@ struct ImageColorExtractor {
             }
             
             let totalDistance = distances.reduce(0, +)
-            let randomValue = Float.random(in: 0...totalDistance)
+            let randomValue = Float.random(in: 0...totalDistance, using: &rng)
             
             var cumulative: Float = 0
             for (index, distance) in distances.enumerated() {
@@ -230,5 +233,20 @@ struct ImageColorExtractor {
         }
         
         return centroids
+    }
+}
+
+/// 可复现的伪随机数生成器(SplitMix64),给 k-means++ 初始化用
+private struct SplitMix64: RandomNumberGenerator {
+    private var state: UInt64
+
+    init(seed: UInt64) { state = seed }
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E3779B97F4A7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+        z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+        return z ^ (z >> 31)
     }
 }
