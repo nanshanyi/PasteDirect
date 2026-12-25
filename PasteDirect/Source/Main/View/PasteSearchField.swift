@@ -297,7 +297,7 @@ final class PasteSearchField: NSView {
 
         let label = NSTextField(labelWithString: text)
         label.font = .systemFont(ofSize: 11, weight: .medium)
-        label.textColor = .controlAccentColor
+        label.textColor = AppColor.filterTagText
         label.lineBreakMode = .byTruncatingTail
         stack.addArrangedSubview(label)
 
@@ -326,7 +326,7 @@ private final class TagPillView: NSView {
 
     func updateBackground() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.2).cgColor
+            layer?.backgroundColor = AppColor.filterTagFill.cgColor
         }
     }
 }

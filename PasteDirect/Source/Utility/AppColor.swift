@@ -67,6 +67,17 @@ enum AppColor {
     /// 搜索框聚焦时的底色:比未聚焦更亮,配合描边让输入状态一眼可见
     static let searchFocusedFill = dynamic(light: .white.withAlphaComponent(0.85), dark: .white.withAlphaComponent(0.16))
 
+    /// 搜索框内已选筛选胶囊。系统强调色直接当 11pt 文字在深色玻璃上对比度不够,
+    /// 底色与文字都按外观显式给:浅色用更深的蓝,深色用更亮的蓝。
+    static let filterTagFill = dynamic(
+        light: NSColor(srgbRed: 0.0, green: 0.48, blue: 1.0, alpha: 0.14),
+        dark: NSColor(srgbRed: 0.04, green: 0.52, blue: 1.0, alpha: 0.26)
+    )
+    static let filterTagText = dynamic(
+        light: NSColor(srgbRed: 0.0, green: 0.33, blue: 0.78, alpha: 1),
+        dark: NSColor(srgbRed: 0.65, green: 0.84, blue: 1.0, alpha: 1)
+    )
+
     /// 顶部拖拽把手;悬停或拖动中更亮
     static func grabber(active: Bool) -> NSColor {
         NSColor.labelColor.withAlphaComponent(active ? 0.5 : 0.25)

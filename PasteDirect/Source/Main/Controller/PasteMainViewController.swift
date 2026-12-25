@@ -636,6 +636,7 @@ extension PasteMainViewController {
             }
             tags.append((app, appIcon))
         }
+        if let type = state.selectedType { tags.append((type.string, nil)) }
         if let d = state.selectedDateRange { tags.append((d.title, nil)) }
         return tags
     }
